@@ -1,0 +1,41 @@
+name: Build APK
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      # cache Gradle supaya tidak mengunduh ulang dari Maven tiap build (mencegah error 429)
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('package.json') }}
+          restore-keys: gradle-${{ runner.os }}-
+      - run: npm install
+      - run: npx cap add android
+      - run: npx @capacitor/assets generate --android
+      - run: npx cap sync android
+      - name: Kunci layar potret
+        run: sed -i 's/<activity /<activity android:screenOrientation="portrait" /' android/app/src/main/AndroidManifest.xml
+      - name: Build APK (ulang otomatis sampai 3x jika Maven membatasi)
+        run: |
+          cd android && chmod +x gradlew
+          for i in 1 2 3; do
+            ./gradlew assembleDebug --no-daemon --stacktrace && exit 0
+            echo "Percobaan $i gagal, menunggu sebelum mengulang..."; sleep $((i * 45))
+          done
+          exit 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: silikon-nusa-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
